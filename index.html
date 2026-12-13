@@ -3,303 +3,440 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Garage Circuit Builder</title>
+  <title>Chip Editor</title>
   <style>
     body {
       margin: 0;
-      background: #0e0e0e;
+      background: #000;
       font-family: system-ui, -apple-system, sans-serif;
       overflow: hidden;
+      color: #ddd;
+    }
+    #palette {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 220px;
+      background: #111;
+      border-right: 1px solid #333;
+      overflow-y: auto;
+      z-index: 20;
+      padding: 10px;
+    }
+    #palette h3 {
+      margin: 8px 0 12px 0;
+      font-size: 14px;
+      color: #7ec8ff;
+    }
+    .comp-item {
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      cursor: grab;
+      font-size: 13px;
+      user-select: none;
+    }
+    .comp-item:hover {
+      border-color: #2ee6d6;
+      background: #222;
+    }
+    .comp-item.dragging {
+      opacity: 0.5;
+    }
+    #tooltip {
+      position: absolute;
+      background: rgba(10, 15, 20, 0.95);
+      border: 1px solid #2ee6d6;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.4;
+      max-width: 280px;
+      pointer-events: none;
+      z-index: 100;
+      display: none;
       color: #eee;
     }
-    #ui {
-      position: absolute;
-      top: 12px;
-      left: 12px;
-      background: rgba(10, 15, 20, 0.8);
-      padding: 14px 18px;
-      border-radius: 10px;
-      font-size: 13.5px;
-      line-height: 1.55;
-      z-index: 10;
-      border: 1px solid #2a3a4a;
-      max-width: 400px;
+    #tooltip b { color: #2ee6d6; }
+    #tooltip table {
+      border-collapse: collapse;
+      margin-top: 6px;
+      font-size: 11px;
     }
-    #ui b { color: #7ec8ff; }
-    canvas { display: block; cursor: crosshair; }
+    #tooltip td, #tooltip th {
+      border: 1px solid #444;
+      padding: 2px 6px;
+      text-align: center;
+    }
+    canvas {
+      position: absolute;
+      left: 220px;
+      top: 0;
+      background: #000;
+    }
+    #info {
+      position: absolute;
+      bottom: 10px;
+      left: 230px;
+      background: rgba(0,0,0,0.6);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      z-index: 10;
+    }
   </style>
 </head>
 <body>
-  <div id="ui">
-    <b>Garage Circuit Builder</b><br>
-    <b>WASD</b> mover &nbsp; <b>Shift</b> correr &nbsp; <b>E</b> usar/cambiar<br>
-    <b>1-9</b> pieza &nbsp; <b>Q/E</b> color<br>
-    <b>Clic izq</b> colocar &nbsp; <b>Clic der</b> borrar<br>
-    <b>C</b> limpiar<br>
-    <span id="status">Switch · Teal</span>
-    <div id="hint" style="margin-top:6px; color:#aaa; font-size:12px;">Coloca switches, puertas y LEDs. Acércate y pulsa E en un switch para encenderlo. Las puertas calculan y los LEDs se encienden.</div>
+  <div id="palette">
+    <h3>Componentes</h3>
+    <div id="palette-list"></div>
   </div>
-  <canvas id="game"></canvas>
+  <div id="tooltip"></div>
+  <canvas id="chip"></canvas>
+  <div id="info">Arrastra componentes al chip · Clic derecho para borrar · El chip se expande solo</div>
 
   <script>
-    const canvas = document.getElementById('game');
+    const canvas = document.getElementById('chip');
     const ctx = canvas.getContext('2d');
+    const palette = document.getElementById('palette-list');
+    const tooltip = document.getElementById('tooltip');
 
     function resize() {
-      canvas.width = window.innerWidth;
+      canvas.width = window.innerWidth - 220;
       canvas.height = window.innerHeight;
     }
     window.addEventListener('resize', resize);
     resize();
 
-    const player = { x: 0, y: 0, speed: 3.6 };
-    const camera = { x: 0, y: 0 };
-    const GARAGE = { minX: -1000, maxX: 1000, minY: -700, maxY: 700 };
-
-    const types = [
-      { id: 'switch', name: 'Switch (entrada)' },
-      { id: 'nand', name: 'NAND' },
-      { id: 'and', name: 'AND' },
-      { id: 'or', name: 'OR' },
-      { id: 'not', name: 'NOT' },
-      { id: 'led', name: 'LED (salida)' },
-      { id: 'chip', name: 'Chip' },
-      { id: 'wire', name: 'Cable' },
-      { id: 'machine', name: 'Máquina' }
-    ];
-    let currentType = 0;
-
-    const colorPalettes = [
-      { name: 'Teal', main: '#2ee6d6' },
-      { name: 'Copper', main: '#e07a3d' },
-      { name: 'Blue', main: '#4da6ff' },
-      { name: 'Green', main: '#5dff8a' },
-      { name: 'Purple', main: '#c07aff' },
-      { name: 'Amber', main: '#ffc14d' },
-      { name: 'White', main: '#f0f0f0' },
-      { name: 'Red', main: '#ff5555' }
-    ];
-    let currentColor = 0;
-
-    const objects = [];
-
-    const statusEl = document.getElementById('status');
-    function updateStatus() {
-      statusEl.textContent = `${types[currentType].name} · ${colorPalettes[currentColor].name}`;
-    }
-    updateStatus();
-
-    const keys = {};
-    document.addEventListener('keydown', e => {
-      keys[e.code] = true;
-      const num = parseInt(e.code.replace('Digit', ''));
-      if (num >= 1 && num <= 9) currentType = num - 1;
-      if (e.code === 'KeyQ') currentColor = (currentColor + colorPalettes.length - 1) % colorPalettes.length;
-      if (e.code === 'KeyE' && !keys['KeyE_used']) {
-        // Use nearest switch
-        useNearest();
-        keys['KeyE_used'] = true;
+    // Component definitions with descriptions and truth tables
+    const COMPONENTS = {
+      switch: {
+        name: 'Switch',
+        desc: 'Entrada controlable. Haz clic sobre él para cambiar ON/OFF.',
+        inputs: 0,
+        outputs: 1,
+        table: null
+      },
+      nand: {
+        name: 'NAND',
+        desc: 'Puerta NAND. Salida = 0 solo si ambas entradas son 1.',
+        inputs: 2,
+        outputs: 1,
+        table: [['0','0','1'], ['0','1','1'], ['1','0','1'], ['1','1','0']]
+      },
+      and: {
+        name: 'AND',
+        desc: 'Puerta AND. Salida = 1 solo si ambas entradas son 1.',
+        inputs: 2,
+        outputs: 1,
+        table: [['0','0','0'], ['0','1','0'], ['1','0','0'], ['1','1','1']]
+      },
+      or: {
+        name: 'OR',
+        desc: 'Puerta OR. Salida = 1 si al menos una entrada es 1.',
+        inputs: 2,
+        outputs: 1,
+        table: [['0','0','0'], ['0','1','1'], ['1','0','1'], ['1','1','1']]
+      },
+      not: {
+        name: 'NOT',
+        desc: 'Inversor. Salida = opuesto de la entrada.',
+        inputs: 1,
+        outputs: 1,
+        table: [['0','1'], ['1','0']]
+      },
+      xor: {
+        name: 'XOR',
+        desc: 'Puerta XOR. Salida = 1 si las entradas son diferentes.',
+        inputs: 2,
+        outputs: 1,
+        table: [['0','0','0'], ['0','1','1'], ['1','0','1'], ['1','1','0']]
+      },
+      led: {
+        name: 'LED',
+        desc: 'Salida visual. Se enciende cuando recibe señal alta.',
+        inputs: 1,
+        outputs: 0,
+        table: null
+      },
+      dff: {
+        name: 'D Flip-Flop',
+        desc: 'Memoria de 1 bit. Guarda el valor de D en el flanco de reloj.',
+        inputs: 2,
+        outputs: 1,
+        table: null
+      },
+      memory: {
+        name: 'Memoria (1 bit)',
+        desc: 'Celda de memoria simple. Escribe con WE y lee el valor guardado.',
+        inputs: 2,
+        outputs: 1,
+        table: null
       }
-      if (e.code === 'KeyC') objects.length = 0;
-      updateStatus();
-    });
-    document.addEventListener('keyup', e => {
-      keys[e.code] = false;
-      if (e.code === 'KeyE') keys['KeyE_used'] = false;
+    };
+
+    // Build palette
+    for (const [id, comp] of Object.entries(COMPONENTS)) {
+      const div = document.createElement('div');
+      div.className = 'comp-item';
+      div.dataset.type = id;
+      div.textContent = comp.name;
+      div.draggable = true;
+      div.addEventListener('dragstart', e => {
+        e.dataTransfer.setData('type', id);
+        div.classList.add('dragging');
+      });
+      div.addEventListener('dragend', () => div.classList.remove('dragging'));
+      div.addEventListener('mouseenter', e => showTooltip(e, id));
+      div.addEventListener('mouseleave', hideTooltip);
+      palette.appendChild(div);
+    }
+
+    function showTooltip(e, type) {
+      const c = COMPONENTS[type];
+      if (!c) return;
+      let html = `<b>${c.name}</b><br>${c.desc}`;
+      if (c.table) {
+        html += '<table><tr><th>A</th><th>B</th><th>Out</th></tr>';
+        if (c.table[0].length === 2) html = html.replace('<th>B</th>', '');
+        for (const row of c.table) {
+          html += '<tr>' + row.map(v => `<td>${v}</td>`).join('') + '</tr>';
+        }
+        html += '</table>';
+      }
+      tooltip.innerHTML = html;
+      tooltip.style.display = 'block';
+      tooltip.style.left = (e.clientX + 15) + 'px';
+      tooltip.style.top = (e.clientY + 10) + 'px';
+    }
+    function hideTooltip() {
+      tooltip.style.display = 'none';
+    }
+
+    // Chip state
+    const components = [];
+    let chipBounds = { minX: -200, maxX: 200, minY: -150, maxY: 150 };
+    let camera = { x: 0, y: 0, zoom: 1 };
+
+    // Drag from palette onto canvas
+    canvas.addEventListener('dragover', e => e.preventDefault());
+    canvas.addEventListener('drop', e => {
+      e.preventDefault();
+      const type = e.dataTransfer.getData('type');
+      if (!type) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left - canvas.width / 2) / camera.zoom + camera.x;
+      const y = (e.clientY - rect.top - canvas.height / 2) / camera.zoom + camera.y;
+      placeComponent(type, x, y);
     });
 
+    function placeComponent(type, x, y) {
+      const grid = 40;
+      x = Math.round(x / grid) * grid;
+      y = Math.round(y / grid) * grid;
+      components.push({
+        type,
+        x, y,
+        on: false,
+        output: false,
+        id: Date.now() + Math.random()
+      });
+      expandChip(x, y);
+    }
+
+    function expandChip(x, y) {
+      const pad = 120;
+      if (x < chipBounds.minX + pad) chipBounds.minX = x - pad;
+      if (x > chipBounds.maxX - pad) chipBounds.maxX = x + pad;
+      if (y < chipBounds.minY + pad) chipBounds.minY = y - pad;
+      if (y > chipBounds.maxY - pad) chipBounds.maxY = y + pad;
+    }
+
+    // Mouse interaction on chip
     let mouse = { x: 0, y: 0 };
     canvas.addEventListener('mousemove', e => {
-      mouse.x = e.clientX;
-      mouse.y = e.clientY;
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = (e.clientX - rect.left - canvas.width / 2) / camera.zoom + camera.x;
+      mouse.y = (e.clientY - rect.top - canvas.height / 2) / camera.zoom + camera.y;
+
+      // Hover tooltip on placed components
+      let hovered = null;
+      for (const c of components) {
+        if (Math.hypot(c.x - mouse.x, c.y - mouse.y) < 30) {
+          hovered = c.type;
+          break;
+        }
+      }
+      if (hovered) {
+        showTooltip(e, hovered);
+      } else {
+        hideTooltip();
+      }
     });
 
     canvas.addEventListener('mousedown', e => {
-      const worldX = mouse.x - canvas.width / 2 + camera.x;
-      const worldY = mouse.y - canvas.height / 2 + camera.y;
+      const rect = canvas.getBoundingClientRect();
+      const wx = (e.clientX - rect.left - canvas.width / 2) / camera.zoom + camera.x;
+      const wy = (e.clientY - rect.top - canvas.height / 2) / camera.zoom + camera.y;
 
       if (e.button === 0) {
-        const grid = 50;
-        const px = Math.round(worldX / grid) * grid;
-        const py = Math.round(worldY / grid) * grid;
-        objects.push({
-          type: types[currentType].id,
-          x: px,
-          y: py,
-          color: colorPalettes[currentColor].main,
-          on: false,          // for switches and LEDs
-          output: false       // computed for gates
-        });
-      } else if (e.button === 2) {
-        let closest = null;
-        let minDist = 55;
-        for (const obj of objects) {
-          const d = Math.hypot(obj.x - worldX, obj.y - worldY);
-          if (d < minDist) { minDist = d; closest = obj; }
+        // Toggle switch or select
+        for (const c of components) {
+          if (Math.hypot(c.x - wx, c.y - wy) < 30) {
+            if (c.type === 'switch') c.on = !c.on;
+            return;
+          }
         }
-        if (closest) objects.splice(objects.indexOf(closest), 1);
+      } else if (e.button === 2) {
+        // Delete
+        for (let i = components.length - 1; i >= 0; i--) {
+          if (Math.hypot(components[i].x - wx, components[i].y - wy) < 30) {
+            components.splice(i, 1);
+            return;
+          }
+        }
       }
     });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
 
-    function useNearest() {
-      let closest = null;
-      let minDist = 70;
-      for (const obj of objects) {
-        if (obj.type !== 'switch') continue;
-        const d = Math.hypot(obj.x - player.x, obj.y - player.y);
-        if (d < minDist) { minDist = d; closest = obj; }
-      }
-      if (closest) {
-        closest.on = !closest.on;
-      }
-    }
+    // Pan with middle or space+drag (simple keys for now)
+    const keys = {};
+    document.addEventListener('keydown', e => keys[e.code] = true);
+    document.addEventListener('keyup', e => keys[e.code] = false);
 
-    function worldToScreen(wx, wy) {
-      return {
-        x: wx - camera.x + canvas.width / 2,
-        y: wy - camera.y + canvas.height / 2
-      };
-    }
-
-    // Simple signal propagation
     function simulate() {
-      // Reset gate outputs
-      for (const obj of objects) {
-        if (['nand','and','or','not'].includes(obj.type)) {
-          obj.output = false;
-        }
+      // Reset
+      for (const c of components) {
+        if (['nand','and','or','not','xor'].includes(c.type)) c.output = false;
       }
 
-      // For each gate, find nearby switches or other gates as inputs (simple proximity)
-      for (const gate of objects) {
-        if (!['nand','and','or','not'].includes(gate.type)) continue;
-
-        const inputs = [];
-        for (const other of objects) {
+      // Simple proximity-based simulation (gates take nearby signals)
+      for (const gate of components) {
+        if (!['nand','and','or','not','xor'].includes(gate.type)) continue;
+        const ins = [];
+        for (const other of components) {
           if (other === gate) continue;
-          const d = Math.hypot(other.x - gate.x, other.y - gate.y);
-          if (d < 90) {
-            if (other.type === 'switch') inputs.push(other.on);
-            else if (['nand','and','or','not'].includes(other.type)) inputs.push(other.output);
+          if (Math.hypot(other.x - gate.x, other.y - gate.y) < 80) {
+            if (other.type === 'switch') ins.push(other.on);
+            else if (['nand','and','or','not','xor'].includes(other.type)) ins.push(other.output);
           }
         }
-
-        let a = inputs[0] || false;
-        let b = inputs[1] || false;
-
+        const a = ins[0] || false;
+        const b = ins[1] || false;
         if (gate.type === 'and') gate.output = a && b;
         else if (gate.type === 'or') gate.output = a || b;
         else if (gate.type === 'nand') gate.output = !(a && b);
         else if (gate.type === 'not') gate.output = !a;
+        else if (gate.type === 'xor') gate.output = a !== b;
       }
 
-      // LEDs take the nearest gate output or switch
-      for (const led of objects) {
+      // LEDs
+      for (const led of components) {
         if (led.type !== 'led') continue;
-        let best = false;
-        let minD = 100;
-        for (const other of objects) {
+        let sig = false;
+        let minD = 90;
+        for (const other of components) {
           if (other === led) continue;
           const d = Math.hypot(other.x - led.x, other.y - led.y);
           if (d < minD) {
             minD = d;
-            if (other.type === 'switch') best = other.on;
-            else if (['nand','and','or','not'].includes(other.type)) best = other.output;
+            if (other.type === 'switch') sig = other.on;
+            else if (['nand','and','or','not','xor'].includes(other.type)) sig = other.output;
           }
         }
-        led.on = best;
+        led.on = sig;
       }
     }
 
-    function drawFloor() {
-      ctx.fillStyle = '#161616';
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      ctx.strokeStyle = '#222';
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.scale(camera.zoom, camera.zoom);
+      ctx.translate(-camera.x, -camera.y);
+
+      // Chip border (auto size)
+      ctx.strokeStyle = '#2ee6d6';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(chipBounds.minX, chipBounds.minY, chipBounds.maxX - chipBounds.minX, chipBounds.maxY - chipBounds.minY);
+
+      // Grid inside chip
+      ctx.strokeStyle = '#111';
       ctx.lineWidth = 1;
-      const g = 50;
-      const ox = -camera.x % g;
-      const oy = -camera.y % g;
-      for (let x = ox; x < canvas.width; x += g) {
-        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      for (let x = chipBounds.minX; x <= chipBounds.maxX; x += 40) {
+        ctx.beginPath(); ctx.moveTo(x, chipBounds.minY); ctx.lineTo(x, chipBounds.maxY); ctx.stroke();
       }
-      for (let y = oy; y < canvas.height; y += g) {
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      for (let y = chipBounds.minY; y <= chipBounds.maxY; y += 40) {
+        ctx.beginPath(); ctx.moveTo(chipBounds.minX, y); ctx.lineTo(chipBounds.maxX, y); ctx.stroke();
       }
+
+      // Components
+      for (const c of components) {
+        drawComp(c);
+      }
+
+      ctx.restore();
     }
 
-    function drawComponent(obj, s) {
+    function drawComp(c) {
       ctx.save();
-      ctx.translate(s.x, s.y);
+      ctx.translate(c.x, c.y);
+      const col = c.output || c.on ? '#5dff8a' : '#2ee6d6';
 
-      if (obj.type === 'switch') {
-        ctx.fillStyle = obj.on ? '#2ee6d6' : '#333';
-        roundRect(-22, -14, 44, 28, 6);
+      if (c.type === 'switch') {
+        ctx.fillStyle = c.on ? '#2ee6d6' : '#222';
+        roundRect(-20, -12, 40, 24, 5);
         ctx.fill();
         ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 11px system-ui';
         ctx.textAlign = 'center';
-        ctx.fillText(obj.on ? 'ON' : 'OFF', 0, 4);
-      } else if (['nand','and','or','not'].includes(obj.type)) {
-        ctx.fillStyle = '#1a2228';
-        ctx.strokeStyle = obj.output ? '#5dff8a' : obj.color;
-        ctx.lineWidth = 2.5;
-        roundRect(-28, -18, 56, 36, 6);
+        ctx.fillText(c.on ? 'ON' : 'OFF', 0, 4);
+      } else if (['nand','and','or','not','xor'].includes(c.type)) {
+        ctx.fillStyle = '#111';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2;
+        roundRect(-26, -16, 52, 32, 5);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = obj.output ? '#5dff8a' : obj.color;
-        ctx.font = 'bold 12px system-ui';
+        ctx.fillStyle = col;
+        ctx.font = 'bold 11px system-ui';
         ctx.textAlign = 'center';
-        ctx.fillText(obj.type.toUpperCase(), 0, 4);
-      } else if (obj.type === 'led') {
-        ctx.fillStyle = obj.on ? '#ff5555' : '#331111';
+        ctx.fillText(c.type.toUpperCase(), 0, 4);
+      } else if (c.type === 'led') {
+        ctx.fillStyle = c.on ? '#ff4444' : '#330000';
         ctx.beginPath();
         ctx.arc(0, 0, 12, 0, Math.PI * 2);
         ctx.fill();
-        if (obj.on) {
-          ctx.globalAlpha = 0.45;
+        if (c.on) {
+          ctx.globalAlpha = 0.4;
           ctx.beginPath();
-          ctx.arc(0, 0, 22, 0, Math.PI * 2);
+          ctx.arc(0, 0, 20, 0, Math.PI * 2);
           ctx.fill();
           ctx.globalAlpha = 1;
         }
         ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 1.5;
         ctx.stroke();
-      } else if (obj.type === 'chip') {
+      } else if (c.type === 'dff' || c.type === 'memory') {
         ctx.fillStyle = '#111';
-        ctx.strokeStyle = obj.color;
+        ctx.strokeStyle = '#c07aff';
         ctx.lineWidth = 2;
-        roundRect(-24, -16, 48, 32, 4);
+        roundRect(-28, -18, 56, 36, 5);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = obj.color;
-        ctx.globalAlpha = 0.6;
-        ctx.fillRect(-8, -6, 16, 12);
-        ctx.globalAlpha = 1;
-      } else if (obj.type === 'wire') {
-        ctx.strokeStyle = obj.color;
-        ctx.lineWidth = 7;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(-22, 0);
-        ctx.lineTo(22, 0);
-        ctx.stroke();
-      } else if (obj.type === 'machine') {
-        ctx.fillStyle = '#1e252b';
-        ctx.strokeStyle = obj.color;
-        ctx.lineWidth = 3;
-        roundRect(-35, -25, 70, 50, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#0a1a1a';
-        ctx.fillRect(-16, -10, 32, 20);
+        ctx.fillStyle = '#c07aff';
+        ctx.font = 'bold 10px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText(c.type.toUpperCase(), 0, 4);
       }
-
       ctx.restore();
     }
 
@@ -313,93 +450,14 @@
       ctx.closePath();
     }
 
-    function drawPlayer(s) {
-      ctx.save();
-      ctx.translate(s.x, s.y);
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.beginPath();
-      ctx.ellipse(0, 10, 15, 7, 0, 0, Math.PI*2);
-      ctx.fill();
-      ctx.fillStyle = '#3a4a5a';
-      ctx.beginPath();
-      ctx.ellipse(0, 4, 13, 17, 0, 0, Math.PI*2);
-      ctx.fill();
-      ctx.fillStyle = '#f0d0a0';
-      ctx.beginPath();
-      ctx.arc(0, -12, 10, 0, Math.PI*2);
-      ctx.fill();
-      ctx.fillStyle = '#222';
-      ctx.beginPath();
-      ctx.arc(0, -14, 10, Math.PI, 0);
-      ctx.fill();
-      ctx.fillStyle = '#2ee6d6';
-      ctx.fillRect(9, -2, 7, 11);
-      ctx.restore();
-    }
-
-    function draw() {
-      drawFloor();
-
-      // Walls
-      ctx.strokeStyle = '#3a4a5a';
-      ctx.lineWidth = 18;
-      const tl = worldToScreen(GARAGE.minX, GARAGE.minY);
-      const br = worldToScreen(GARAGE.maxX, GARAGE.maxY);
-      ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
-
-      // Fixed machines
-      const fixedMachines = [
-        { x: -400, y: -300, color: '#2ee6d6' },
-        { x: 400, y: -300, color: '#e07a3d' },
-        { x: 0, y: 350, color: '#4da6ff' }
-      ];
-      for (const m of fixedMachines) {
-        const s = worldToScreen(m.x, m.y);
-        ctx.save();
-        ctx.translate(s.x, s.y);
-        ctx.fillStyle = '#1e252b';
-        ctx.strokeStyle = m.color;
-        ctx.lineWidth = 3;
-        roundRect(-40, -28, 80, 56, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      for (const obj of objects) {
-        const s = worldToScreen(obj.x, obj.y);
-        drawComponent(obj, s);
-      }
-
-      const ps = worldToScreen(player.x, player.y);
-      drawPlayer(ps);
-    }
-
-    function update() {
-      let dx = 0, dy = 0;
-      if (keys['KeyW'] || keys['ArrowUp']) dy -= 1;
-      if (keys['KeyS'] || keys['ArrowDown']) dy += 1;
-      if (keys['KeyA'] || keys['ArrowLeft']) dx -= 1;
-      if (keys['KeyD'] || keys['ArrowRight']) dx += 1;
-
-      if (dx !== 0 || dy !== 0) {
-        const len = Math.hypot(dx, dy);
-        dx /= len; dy /= len;
-        const speed = (keys['ShiftLeft'] || keys['ShiftRight']) ? player.speed * 1.75 : player.speed;
-        player.x += dx * speed;
-        player.y += dy * speed;
-        player.x = Math.max(GARAGE.minX + 50, Math.min(GARAGE.maxX - 50, player.x));
-        player.y = Math.max(GARAGE.minY + 50, Math.min(GARAGE.maxY - 50, player.y));
-      }
-
-      camera.x += (player.x - camera.x) * 0.08;
-      camera.y += (player.y - camera.y) * 0.08;
+    function loop() {
+      // Simple pan with arrows
+      if (keys['ArrowLeft']) camera.x -= 4;
+      if (keys['ArrowRight']) camera.x += 4;
+      if (keys['ArrowUp']) camera.y -= 4;
+      if (keys['ArrowDown']) camera.y += 4;
 
       simulate();
-    }
-
-    function loop() {
-      update();
       draw();
       requestAnimationFrame(loop);
     }
