@@ -1,6 +1,8 @@
-# Garage Builder 2D
+# Garage Circuit Builder
 
-Juego **top-down 2D** en el navegador. Estás en un garaje, te mueves con **WASD** y puedes construir lo que quieras colocando objetos.
+Juego **top-down 2D** en el navegador. Estás en un garaje-laboratorio, te mueves con **WASD** y puedes construir circuitos, chips y máquinas libremente.
+
+Inspirado en la idea de construir desde puertas lógicas (estilo IT THINKS!), pero en un entorno de garaje con movimiento libre y posibilidades infinitas.
 
 ## Controles
 
@@ -8,19 +10,18 @@ Juego **top-down 2D** en el navegador. Estás en un garaje, te mueves con **WASD
 |-------|--------|
 | **WASD** o flechas | Moverse |
 | **Shift** | Correr |
-| **1 / 2 / 3 / 4** | Cubo / Círculo / Rectángulo / Chip |
-| **Clic izquierdo** | Colocar objeto |
-| **Clic derecho** | Borrar objeto |
+| **1 - 8** | Cambiar pieza (NAND, AND, OR, NOT, Chip, Cable, LED, Máquina) |
+| **Clic izquierdo** | Colocar |
+| **Clic derecho** | Borrar |
 | **Q / E** | Cambiar color |
 | **C** | Limpiar todo |
 
 ## Cómo jugar
 
-1. Ve a **Settings → Pages** en este repositorio.
-2. Source: **Deploy from a branch** → **main** → **/ (root)**.
-3. Guarda.
+Activa GitHub Pages (Settings → Pages → main / root) y entra en:
 
-En unos minutos estará en:  
 **https://mmm-tek.github.io/garage-builder/**
 
-También puedes abrir `index.html` directamente en el navegador.
+O abre `index.html` directamente.
+
+Construye lo que quieras: circuitos, chips, estaciones de trabajo, luces… ¡infinitas posibilidades!
