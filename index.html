@@ -16,14 +16,14 @@
       position: absolute;
       top: 12px;
       left: 12px;
-      background: rgba(10, 15, 20, 0.75);
+      background: rgba(10, 15, 20, 0.8);
       padding: 14px 18px;
       border-radius: 10px;
       font-size: 13.5px;
       line-height: 1.55;
       z-index: 10;
       border: 1px solid #2a3a4a;
-      max-width: 380px;
+      max-width: 400px;
     }
     #ui b { color: #7ec8ff; }
     canvas { display: block; cursor: crosshair; }
@@ -32,11 +32,12 @@
 <body>
   <div id="ui">
     <b>Garage Circuit Builder</b><br>
-    <b>WASD</b> mover &nbsp; <b>Shift</b> correr<br>
-    <b>1-8</b> cambiar pieza &nbsp; <b>Q/E</b> color<br>
+    <b>WASD</b> mover &nbsp; <b>Shift</b> correr &nbsp; <b>E</b> usar/cambiar<br>
+    <b>1-9</b> pieza &nbsp; <b>Q/E</b> color<br>
     <b>Clic izq</b> colocar &nbsp; <b>Clic der</b> borrar<br>
-    <b>C</b> limpiar &nbsp; <b>R</b> rotar (próximo)<br>
-    <span id="status">NAND Gate · Teal</span>
+    <b>C</b> limpiar<br>
+    <span id="status">Switch · Teal</span>
+    <div id="hint" style="margin-top:6px; color:#aaa; font-size:12px;">Coloca switches, puertas y LEDs. Acércate y pulsa E en un switch para encenderlo. Las puertas calculan y los LEDs se encienden.</div>
   </div>
   <canvas id="game"></canvas>
 
@@ -51,39 +52,32 @@
     window.addEventListener('resize', resize);
     resize();
 
-    // Player
-    const player = {
-      x: 0, y: 0,
-      size: 28,
-      speed: 3.4,
-      facing: 0 // angle
-    };
-
+    const player = { x: 0, y: 0, speed: 3.6 };
     const camera = { x: 0, y: 0 };
-    const GARAGE = { minX: -900, maxX: 900, minY: -600, maxY: 600 };
+    const GARAGE = { minX: -1000, maxX: 1000, minY: -700, maxY: 700 };
 
-    // Piece types inspired by circuit building
     const types = [
-      { id: 'nand', name: 'NAND Gate' },
-      { id: 'and', name: 'AND Gate' },
-      { id: 'or', name: 'OR Gate' },
-      { id: 'not', name: 'NOT Gate' },
+      { id: 'switch', name: 'Switch (entrada)' },
+      { id: 'nand', name: 'NAND' },
+      { id: 'and', name: 'AND' },
+      { id: 'or', name: 'OR' },
+      { id: 'not', name: 'NOT' },
+      { id: 'led', name: 'LED (salida)' },
       { id: 'chip', name: 'Chip' },
       { id: 'wire', name: 'Cable' },
-      { id: 'led', name: 'LED' },
       { id: 'machine', name: 'Máquina' }
     ];
     let currentType = 0;
 
     const colorPalettes = [
-      { name: 'Teal', main: '#2ee6d6', accent: '#0a6b64' },
-      { name: 'Copper', main: '#e07a3d', accent: '#8a3d12' },
-      { name: 'Blue', main: '#4da6ff', accent: '#1a4d80' },
-      { name: 'Green', main: '#5dff8a', accent: '#1a6633' },
-      { name: 'Purple', main: '#c07aff', accent: '#5a2a80' },
-      { name: 'Amber', main: '#ffc14d', accent: '#806020' },
-      { name: 'White', main: '#f0f0f0', accent: '#888' },
-      { name: 'Dark', main: '#333', accent: '#111' }
+      { name: 'Teal', main: '#2ee6d6' },
+      { name: 'Copper', main: '#e07a3d' },
+      { name: 'Blue', main: '#4da6ff' },
+      { name: 'Green', main: '#5dff8a' },
+      { name: 'Purple', main: '#c07aff' },
+      { name: 'Amber', main: '#ffc14d' },
+      { name: 'White', main: '#f0f0f0' },
+      { name: 'Red', main: '#ff5555' }
     ];
     let currentColor = 0;
 
@@ -95,18 +89,24 @@
     }
     updateStatus();
 
-    // Keys
     const keys = {};
     document.addEventListener('keydown', e => {
       keys[e.code] = true;
       const num = parseInt(e.code.replace('Digit', ''));
-      if (num >= 1 && num <= 8) currentType = num - 1;
+      if (num >= 1 && num <= 9) currentType = num - 1;
       if (e.code === 'KeyQ') currentColor = (currentColor + colorPalettes.length - 1) % colorPalettes.length;
-      if (e.code === 'KeyE') currentColor = (currentColor + 1) % colorPalettes.length;
+      if (e.code === 'KeyE' && !keys['KeyE_used']) {
+        // Use nearest switch
+        useNearest();
+        keys['KeyE_used'] = true;
+      }
       if (e.code === 'KeyC') objects.length = 0;
       updateStatus();
     });
-    document.addEventListener('keyup', e => keys[e.code] = false);
+    document.addEventListener('keyup', e => {
+      keys[e.code] = false;
+      if (e.code === 'KeyE') keys['KeyE_used'] = false;
+    });
 
     let mouse = { x: 0, y: 0 };
     canvas.addEventListener('mousemove', e => {
@@ -119,7 +119,7 @@
       const worldY = mouse.y - canvas.height / 2 + camera.y;
 
       if (e.button === 0) {
-        const grid = 48;
+        const grid = 50;
         const px = Math.round(worldX / grid) * grid;
         const py = Math.round(worldY / grid) * grid;
         objects.push({
@@ -127,12 +127,12 @@
           x: px,
           y: py,
           color: colorPalettes[currentColor].main,
-          accent: colorPalettes[currentColor].accent,
-          rot: 0
+          on: false,          // for switches and LEDs
+          output: false       // computed for gates
         });
       } else if (e.button === 2) {
         let closest = null;
-        let minDist = 50;
+        let minDist = 55;
         for (const obj of objects) {
           const d = Math.hypot(obj.x - worldX, obj.y - worldY);
           if (d < minDist) { minDist = d; closest = obj; }
@@ -142,6 +142,19 @@
     });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
 
+    function useNearest() {
+      let closest = null;
+      let minDist = 70;
+      for (const obj of objects) {
+        if (obj.type !== 'switch') continue;
+        const d = Math.hypot(obj.x - player.x, obj.y - player.y);
+        if (d < minDist) { minDist = d; closest = obj; }
+      }
+      if (closest) {
+        closest.on = !closest.on;
+      }
+    }
+
     function worldToScreen(wx, wy) {
       return {
         x: wx - camera.x + canvas.width / 2,
@@ -149,15 +162,63 @@
       };
     }
 
-    // Drawing helpers for better "textures"
-    function drawFloorTexture() {
-      ctx.fillStyle = '#1c1c1c';
+    // Simple signal propagation
+    function simulate() {
+      // Reset gate outputs
+      for (const obj of objects) {
+        if (['nand','and','or','not'].includes(obj.type)) {
+          obj.output = false;
+        }
+      }
+
+      // For each gate, find nearby switches or other gates as inputs (simple proximity)
+      for (const gate of objects) {
+        if (!['nand','and','or','not'].includes(gate.type)) continue;
+
+        const inputs = [];
+        for (const other of objects) {
+          if (other === gate) continue;
+          const d = Math.hypot(other.x - gate.x, other.y - gate.y);
+          if (d < 90) {
+            if (other.type === 'switch') inputs.push(other.on);
+            else if (['nand','and','or','not'].includes(other.type)) inputs.push(other.output);
+          }
+        }
+
+        let a = inputs[0] || false;
+        let b = inputs[1] || false;
+
+        if (gate.type === 'and') gate.output = a && b;
+        else if (gate.type === 'or') gate.output = a || b;
+        else if (gate.type === 'nand') gate.output = !(a && b);
+        else if (gate.type === 'not') gate.output = !a;
+      }
+
+      // LEDs take the nearest gate output or switch
+      for (const led of objects) {
+        if (led.type !== 'led') continue;
+        let best = false;
+        let minD = 100;
+        for (const other of objects) {
+          if (other === led) continue;
+          const d = Math.hypot(other.x - led.x, other.y - led.y);
+          if (d < minD) {
+            minD = d;
+            if (other.type === 'switch') best = other.on;
+            else if (['nand','and','or','not'].includes(other.type)) best = other.output;
+          }
+        }
+        led.on = best;
+      }
+    }
+
+    function drawFloor() {
+      ctx.fillStyle = '#161616';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Subtle grid + noise-like pattern
-      ctx.strokeStyle = '#252525';
+      ctx.strokeStyle = '#222';
       ctx.lineWidth = 1;
-      const g = 48;
+      const g = 50;
       const ox = -camera.x % g;
       const oy = -camera.y % g;
       for (let x = ox; x < canvas.width; x += g) {
@@ -166,40 +227,78 @@
       for (let y = oy; y < canvas.height; y += g) {
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
       }
-
-      // Soft vignette
-      const grd = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 100, canvas.width/2, canvas.height/2, Math.max(canvas.width, canvas.height)*0.7);
-      grd.addColorStop(0, 'rgba(0,0,0,0)');
-      grd.addColorStop(1, 'rgba(0,0,0,0.35)');
-      ctx.fillStyle = grd;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 
-    function drawGate(s, type, color, accent) {
-      const w = 52, h = 36;
+    function drawComponent(obj, s) {
       ctx.save();
       ctx.translate(s.x, s.y);
 
-      // Body
-      ctx.fillStyle = '#1a2228';
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.5;
-      roundRect(-w/2, -h/2, w, h, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      // Pins
-      ctx.fillStyle = '#aaa';
-      ctx.fillRect(-w/2 - 8, -8, 8, 5);
-      ctx.fillRect(-w/2 - 8, 4, 8, 5);
-      ctx.fillRect(w/2, -2, 10, 5);
-
-      // Label
-      ctx.fillStyle = color;
-      ctx.font = 'bold 11px system-ui';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(type.toUpperCase(), 0, 0);
+      if (obj.type === 'switch') {
+        ctx.fillStyle = obj.on ? '#2ee6d6' : '#333';
+        roundRect(-22, -14, 44, 28, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 11px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText(obj.on ? 'ON' : 'OFF', 0, 4);
+      } else if (['nand','and','or','not'].includes(obj.type)) {
+        ctx.fillStyle = '#1a2228';
+        ctx.strokeStyle = obj.output ? '#5dff8a' : obj.color;
+        ctx.lineWidth = 2.5;
+        roundRect(-28, -18, 56, 36, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = obj.output ? '#5dff8a' : obj.color;
+        ctx.font = 'bold 12px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText(obj.type.toUpperCase(), 0, 4);
+      } else if (obj.type === 'led') {
+        ctx.fillStyle = obj.on ? '#ff5555' : '#331111';
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        if (obj.on) {
+          ctx.globalAlpha = 0.45;
+          ctx.beginPath();
+          ctx.arc(0, 0, 22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else if (obj.type === 'chip') {
+        ctx.fillStyle = '#111';
+        ctx.strokeStyle = obj.color;
+        ctx.lineWidth = 2;
+        roundRect(-24, -16, 48, 32, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = obj.color;
+        ctx.globalAlpha = 0.6;
+        ctx.fillRect(-8, -6, 16, 12);
+        ctx.globalAlpha = 1;
+      } else if (obj.type === 'wire') {
+        ctx.strokeStyle = obj.color;
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-22, 0);
+        ctx.lineTo(22, 0);
+        ctx.stroke();
+      } else if (obj.type === 'machine') {
+        ctx.fillStyle = '#1e252b';
+        ctx.strokeStyle = obj.color;
+        ctx.lineWidth = 3;
+        roundRect(-35, -25, 70, 50, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0a1a1a';
+        ctx.fillRect(-16, -10, 32, 20);
+      }
 
       ctx.restore();
     }
@@ -214,166 +313,64 @@
       ctx.closePath();
     }
 
-    function drawChip(s, color) {
-      const w = 48, h = 36;
-      ctx.save();
-      ctx.translate(s.x, s.y);
-      ctx.fillStyle = '#111';
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      roundRect(-w/2, -h/2, w, h, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      // Pins
-      ctx.fillStyle = '#bbb';
-      for (let i = -1; i <= 1; i++) {
-        ctx.fillRect(-w/2 - 7, i * 10 - 2, 7, 4);
-        ctx.fillRect(w/2, i * 10 - 2, 7, 4);
-      }
-
-      // Die
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.7;
-      ctx.fillRect(-10, -8, 20, 16);
-      ctx.globalAlpha = 1;
-      ctx.restore();
-    }
-
-    function drawLED(s, color) {
-      ctx.save();
-      ctx.translate(s.x, s.y);
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(0, 0, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      // Glow
-      ctx.globalAlpha = 0.35;
-      ctx.beginPath();
-      ctx.arc(0, 0, 18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.restore();
-    }
-
-    function drawWire(s, color) {
-      ctx.save();
-      ctx.translate(s.x, s.y);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-20, 0);
-      ctx.lineTo(20, 0);
-      ctx.stroke();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#fff';
-      ctx.globalAlpha = 0.4;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    function drawMachine(s, color) {
-      const w = 70, h = 50;
-      ctx.save();
-      ctx.translate(s.x, s.y);
-      ctx.fillStyle = '#1e252b';
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 3;
-      roundRect(-w/2, -h/2, w, h, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      // Screen
-      ctx.fillStyle = '#0a1a1a';
-      ctx.fillRect(-18, -12, 36, 24);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(-18, -12, 36, 24);
-
-      // Lights
-      ctx.fillStyle = color;
-      ctx.beginPath(); ctx.arc(-24, 16, 4, 0, Math.PI*2); ctx.fill();
-      ctx.beginPath(); ctx.arc(-12, 16, 4, 0, Math.PI*2); ctx.fill();
-      ctx.restore();
-    }
-
     function drawPlayer(s) {
       ctx.save();
       ctx.translate(s.x, s.y);
-
-      // Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
-      ctx.ellipse(0, 8, 14, 6, 0, 0, Math.PI*2);
+      ctx.ellipse(0, 10, 15, 7, 0, 0, Math.PI*2);
       ctx.fill();
-
-      // Body
       ctx.fillStyle = '#3a4a5a';
       ctx.beginPath();
-      ctx.ellipse(0, 2, 12, 16, 0, 0, Math.PI*2);
+      ctx.ellipse(0, 4, 13, 17, 0, 0, Math.PI*2);
       ctx.fill();
-
-      // Head
       ctx.fillStyle = '#f0d0a0';
       ctx.beginPath();
-      ctx.arc(0, -14, 9, 0, Math.PI*2);
+      ctx.arc(0, -12, 10, 0, Math.PI*2);
       ctx.fill();
-
-      // Hair / cap
       ctx.fillStyle = '#222';
       ctx.beginPath();
-      ctx.arc(0, -16, 9, Math.PI, 0);
+      ctx.arc(0, -14, 10, Math.PI, 0);
       ctx.fill();
-
-      // Tool / backpack hint
       ctx.fillStyle = '#2ee6d6';
-      ctx.fillRect(8, -4, 6, 10);
-
+      ctx.fillRect(9, -2, 7, 11);
       ctx.restore();
     }
 
     function draw() {
-      drawFloorTexture();
+      drawFloor();
 
       // Walls
       ctx.strokeStyle = '#3a4a5a';
-      ctx.lineWidth = 16;
+      ctx.lineWidth = 18;
       const tl = worldToScreen(GARAGE.minX, GARAGE.minY);
       const br = worldToScreen(GARAGE.maxX, GARAGE.maxY);
       ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
 
-      // Fixed machines / workbenches
-      const fixed = [
-        { x: -300, y: -250, type: 'machine', color: '#2ee6d6' },
-        { x: 300, y: -250, type: 'machine', color: '#e07a3d' },
-        { x: 0, y: 280, type: 'machine', color: '#4da6ff' }
+      // Fixed machines
+      const fixedMachines = [
+        { x: -400, y: -300, color: '#2ee6d6' },
+        { x: 400, y: -300, color: '#e07a3d' },
+        { x: 0, y: 350, color: '#4da6ff' }
       ];
-      for (const f of fixed) {
-        const s = worldToScreen(f.x, f.y);
-        drawMachine(s, f.color);
+      for (const m of fixedMachines) {
+        const s = worldToScreen(m.x, m.y);
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.fillStyle = '#1e252b';
+        ctx.strokeStyle = m.color;
+        ctx.lineWidth = 3;
+        roundRect(-40, -28, 80, 56, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
 
-      // Placed objects
       for (const obj of objects) {
         const s = worldToScreen(obj.x, obj.y);
-        if (obj.type === 'nand' || obj.type === 'and' || obj.type === 'or' || obj.type === 'not') {
-          drawGate(s, obj.type, obj.color, obj.accent);
-        } else if (obj.type === 'chip') {
-          drawChip(s, obj.color);
-        } else if (obj.type === 'led') {
-          drawLED(s, obj.color);
-        } else if (obj.type === 'wire') {
-          drawWire(s, obj.color);
-        } else if (obj.type === 'machine') {
-          drawMachine(s, obj.color);
-        }
+        drawComponent(obj, s);
       }
 
-      // Player
       const ps = worldToScreen(player.x, player.y);
       drawPlayer(ps);
     }
@@ -388,16 +385,17 @@
       if (dx !== 0 || dy !== 0) {
         const len = Math.hypot(dx, dy);
         dx /= len; dy /= len;
-        const speed = (keys['ShiftLeft'] || keys['ShiftRight']) ? player.speed * 1.7 : player.speed;
+        const speed = (keys['ShiftLeft'] || keys['ShiftRight']) ? player.speed * 1.75 : player.speed;
         player.x += dx * speed;
         player.y += dy * speed;
-
-        player.x = Math.max(GARAGE.minX + 40, Math.min(GARAGE.maxX - 40, player.x));
-        player.y = Math.max(GARAGE.minY + 40, Math.min(GARAGE.maxY - 40, player.y));
+        player.x = Math.max(GARAGE.minX + 50, Math.min(GARAGE.maxX - 50, player.x));
+        player.y = Math.max(GARAGE.minY + 50, Math.min(GARAGE.maxY - 50, player.y));
       }
 
-      camera.x += (player.x - camera.x) * 0.07;
-      camera.y += (player.y - camera.y) * 0.07;
+      camera.x += (player.x - camera.x) * 0.08;
+      camera.y += (player.y - camera.y) * 0.08;
+
+      simulate();
     }
 
     function loop() {
