@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Garage Builder - Construye lo que quieras</title>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+    #ui {
+      position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.6); padding: 12px 16px;
+      border-radius: 8px; font-size: 14px; line-height: 1.4; pointer-events: none; max-width: 320px;
+    }
+    #ui h1 { margin: 0 0 8px 0; font-size: 18px; }
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; background: #fff;
+      border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; opacity: 0.8;
+    }
+    #blocker {
+      position: absolute; inset: 0; background: rgba(0,0,0,0.75); display: flex; align-items: center;
+      justify-content: center; flex-direction: column; text-align: center; z-index: 10;
+    }
+    #blocker button {
+      margin-top: 16px; padding: 12px 28px; font-size: 18px; background: #3a7; color: #fff;
+      border: none; border-radius: 6px; cursor: pointer;
+    }
+    #blocker button:hover { background: #4b8; }
+  </style>
+</head>
+<body>
+  <div id="blocker">
+    <h1>Garage Builder</h1>
+    <p>Haz clic para entrar al garaje.<br>Muevete con <b>WASD</b>, mira con el ratón.<br>Construye cualquier cosa colocando objetos.</p>
+    <button id="startBtn">Entrar al garaje</button>
+  </div>
+  <div id="ui">
+    <h1>Garage Builder</h1>
+    <div><b>WASD</b> mover &nbsp; <b>Space</b> saltar &nbsp; <b>Shift</b> correr</div>
+    <div><b>1</b> Cubo &nbsp; <b>2</b> Esfera &nbsp; <b>3</b> Cilindro &nbsp; <b>4</b> Chip</div>
+    <div><b>Clic izq</b> colocar &nbsp; <b>Clic der</b> borrar</div>
+    <div><b>Q/E</b> cambiar color &nbsp; <b>R</b> rotar</div>
+    <div id="status">Objeto: Cubo &nbsp; Color: #4488ff</div>
+  </div>
+  <div id="crosshair"></div>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a1a1a);
+    scene.fog = new THREE.Fog(0x1a1a1a, 10, 40);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1.6, 5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new PointerLockControls(camera, document.body);
+    scene.add(controls.getObject());
+
+    const blocker = document.getElementById('blocker');
+    const startBtn = document.getElementById('startBtn');
+    startBtn.addEventListener('click', () => controls.lock());
+    controls.addEventListener('lock', () => blocker.style.display = 'none');
+    controls.addEventListener('unlock', () => blocker.style.display = 'flex');
+
+    // Lights
+    const ambient = new THREE.AmbientLight(0x404040, 0.6);
+    scene.add(ambient);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(5, 12, 5);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    scene.add(dirLight);
+    const pointLight = new THREE.PointLight(0xffeeaa, 0.8, 20);
+    pointLight.position.set(0, 3, 0);
+    scene.add(pointLight);
+
+    // Garage floor
+    const floorGeo = new THREE.PlaneGeometry(24, 24);
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.8 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Walls
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x666666 });
+    function addWall(w, h, d, x, y, z) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+      wall.position.set(x, y, z);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      scene.add(wall);
+      return wall;
+    }
+    addWall(24, 4, 0.3, 0, 2, -12);
+    addWall(24, 4, 0.3, 0, 2, 12);
+    addWall(0.3, 4, 24, -12, 2, 0);
+    addWall(0.3, 4, 24, 12, 2, 0);
+
+    // Some garage props
+    const propMat = new THREE.MeshStandardMaterial({ color: 0x884422 });
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(4, 0.8, 1.5), propMat);
+    bench.position.set(-6, 0.4, -8);
+    bench.castShadow = true;
+    scene.add(bench);
+
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(3, 2.5, 0.4), new THREE.MeshStandardMaterial({ color: 0x445566 }));
+    shelf.position.set(8, 1.25, -10);
+    shelf.castShadow = true;
+    scene.add(shelf);
+
+    // Building system
+    const objects = [];
+    const types = ['cube', 'sphere', 'cylinder', 'chip'];
+    let currentType = 0;
+    const colors = [0x4488ff, 0xff4444, 0x44ff44, 0xffaa00, 0xaa44ff, 0xffffff, 0x222222, 0xff88cc];
+    let currentColor = 0;
+    let rotation = 0;
+
+    const statusEl = document.getElementById('status');
+    function updateStatus() {
+      const names = ['Cubo', 'Esfera', 'Cilindro', 'Chip'];
+      const hex = '#' + colors[currentColor].toString(16).padStart(6, '0');
+      statusEl.textContent = `Objeto: ${names[currentType]}   Color: ${hex}`;
+    }
+    updateStatus();
+
+    function createObject(type, pos, color, rot) {
+      let mesh;
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.3 });
+      if (type === 'cube') {
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+      } else if (type === 'sphere') {
+        mesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), mat);
+      } else if (type === 'cylinder') {
+        mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.2, 12), mat);
+      } else { // chip
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.2, 0.8), mat);
+        const pins = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.05), new THREE.MeshStandardMaterial({ color: 0xcccccc }));
+        for (let i = -0.4; i <= 0.4; i += 0.2) {
+          const p1 = pins.clone();
+          p1.position.set(i, -0.1, 0.45);
+          mesh.add(p1);
+          const p2 = pins.clone();
+          p2.position.set(i, -0.1, -0.45);
+          mesh.add(p2);
+        }
+      }
+      mesh.position.copy(pos);
+      mesh.rotation.y = rot;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.placeable = true;
+      scene.add(mesh);
+      objects.push(mesh);
+      return mesh;
+    }
+
+    // Raycaster for placement
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+
+    function getPlacePosition() {
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const intersects = raycaster.intersectObjects(scene.children, true);
+      for (const hit of intersects) {
+        if (hit.object === floor || hit.object.userData.placeable || hit.object.parent?.userData?.placeable) {
+          const p = hit.point.clone();
+          p.y = Math.max(0.5, Math.round(p.y * 2) / 2); // snap height
+          p.x = Math.round(p.x);
+          p.z = Math.round(p.z);
+          // Offset slightly so it sits on surface
+          if (hit.face) {
+            p.add(hit.face.normal.clone().multiplyScalar(0.5));
+          }
+          return p;
+        }
+      }
+      return null;
+    }
+
+    function placeObject() {
+      const pos = getPlacePosition();
+      if (!pos) return;
+      // Prevent placing too close to player
+      const playerPos = controls.getObject().position;
+      if (pos.distanceTo(playerPos) < 1.2) return;
+      createObject(types[currentType], pos, colors[currentColor], rotation);
+    }
+
+    function removeObject() {
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const intersects = raycaster.intersectObjects(objects, true);
+      if (intersects.length) {
+        let obj = intersects[0].object;
+        while (obj && !obj.userData.placeable) obj = obj.parent;
+        if (obj && obj.userData.placeable) {
+          scene.remove(obj);
+          const idx = objects.indexOf(obj);
+          if (idx !== -1) objects.splice(idx, 1);
+        }
+      }
+    }
+
+    // Input
+    const keys = {};
+    document.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (e.code === 'Digit1') currentType = 0;
+      if (e.code === 'Digit2') currentType = 1;
+      if (e.code === 'Digit3') currentType = 2;
+      if (e.code === 'Digit4') currentType = 3;
+      if (e.code === 'KeyQ') currentColor = (currentColor + colors.length - 1) % colors.length;
+      if (e.code === 'KeyE') currentColor = (currentColor + 1) % colors.length;
+      if (e.code === 'KeyR') rotation += Math.PI / 2;
+      if (e.code === 'KeyC') { // clear all
+        objects.forEach(o => scene.remove(o));
+        objects.length = 0;
+      }
+      updateStatus();
+    });
+    document.addEventListener('keyup', e => keys[e.code] = false);
+
+    document.addEventListener('mousedown', e => {
+      if (!controls.isLocked) return;
+      if (e.button === 0) placeObject();
+      if (e.button === 2) removeObject();
+    });
+    document.addEventListener('contextmenu', e => e.preventDefault());
+
+    // Movement
+    const velocity = new THREE.Vector3();
+    const direction = new THREE.Vector3();
+    let onGround = true;
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = Math.min(clock.getDelta(), 0.05);
+
+      if (controls.isLocked) {
+        velocity.x -= velocity.x * 8 * delta;
+        velocity.z -= velocity.z * 8 * delta;
+        velocity.y -= 20 * delta; // gravity
+
+        direction.z = Number(keys['KeyW'] || keys['ArrowUp']) - Number(keys['KeyS'] || keys['ArrowDown']);
+        direction.x = Number(keys['KeyD'] || keys['ArrowRight']) - Number(keys['KeyA'] || keys['ArrowLeft']);
+        direction.normalize();
+
+        const speed = keys['ShiftLeft'] || keys['ShiftRight'] ? 8 : 4;
+        if (direction.z !== 0) velocity.z -= direction.z * speed * delta * 10;
+        if (direction.x !== 0) velocity.x -= direction.x * speed * delta * 10;
+
+        if ((keys['Space']) && onGround) {
+          velocity.y = 6;
+          onGround = false;
+        }
+
+        controls.moveRight(-velocity.x * delta);
+        controls.moveForward(-velocity.z * delta);
+
+        const obj = controls.getObject();
+        obj.position.y += velocity.y * delta;
+
+        // Simple floor collision
+        if (obj.position.y < 1.6) {
+          velocity.y = 0;
+          obj.position.y = 1.6;
+          onGround = true;
+        }
+
+        // Keep inside garage
+        obj.position.x = Math.max(-11, Math.min(11, obj.position.x));
+        obj.position.z = Math.max(-11, Math.min(11, obj.position.z));
+      }
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Load previous build if any
+    try {
+      const saved = localStorage.getItem('garage-builder');
+      if (saved) {
+        const data = JSON.parse(saved);
+        data.forEach(o => createObject(o.type, new THREE.Vector3(o.x, o.y, o.z), o.color, o.rot));
+      }
+    } catch (e) {}
+
+    // Auto-save every few seconds
+    setInterval(() => {
+      const data = objects.map(o => ({
+        type: types.find(t => true) || 'cube', // simplified
+        x: o.position.x, y: o.position.y, z: o.position.z,
+        color: o.material.color.getHex(),
+        rot: o.rotation.y
+      }));
+      // Better type detection
+      objects.forEach((o, i) => {
+        if (o.geometry.type === 'BoxGeometry') {
+          data[i].type = o.geometry.parameters.height < 0.5 ? 'chip' : 'cube';
+        } else if (o.geometry.type === 'SphereGeometry') data[i].type = 'sphere';
+        else if (o.geometry.type === 'CylinderGeometry') data[i].type = 'cylinder';
+      });
+      localStorage.setItem('garage-builder', JSON.stringify(data));
+    }, 3000);
+  </script>
+</body>
+</html>
